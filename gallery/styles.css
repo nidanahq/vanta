@@ -362,7 +362,7 @@ section.wm {
   display: flex;
   justify-content: center;
   align-items: center;
-  min-height: 100vh;
+  min-height: calc(84vh - 100px);
   color: white;
 }
 section.wm.dark-text {
