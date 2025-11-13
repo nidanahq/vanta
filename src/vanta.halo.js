@@ -15,6 +15,13 @@ class Halo extends ShaderBase {
       baseColor: 0x001a59,
       color2: 0xf2e735,
       backgroundColor: 0x131a43,
+      gradientColor1: 0x19734D, // Gradient color at -37.62% (green)
+      gradientColor2: 0x002333, // Gradient color at 24.27% (dark blue)
+      gradientColor3: 0x000008, // Gradient color at 86.33% (near black)
+      gradientAngle: 14.0, // Gradient angle in degrees
+      gradientStop1: -0.3762, // First color stop position (-37.62%)
+      gradientStop2: 0.2427, // Second color stop position (24.27%)
+      gradientStop3: 0.8633, // Third color stop position (86.33%)
       amplitudeFactor: 1.0,
       ringFactor: 1.0,
       rotationFactor: 1.0,
@@ -85,6 +92,13 @@ uniform float yOffset;
 uniform vec3 baseColor;
 uniform vec3 color2;
 uniform vec3 backgroundColor;
+uniform vec3 gradientColor1;
+uniform vec3 gradientColor2;
+uniform vec3 gradientColor3;
+uniform float gradientAngle;
+uniform float gradientStop1;
+uniform float gradientStop2;
+uniform float gradientStop3;
 uniform float size;
 uniform float shape;
 uniform float ringFactor;
@@ -93,7 +107,15 @@ uniform float amplitudeFactor;
 
 uniform sampler2D iBuffer;
 uniform sampler2D iTex;
+
+precision highp float;
+
 const float PI = 3.14159265359;
+
+// Hash function for dithering to eliminate gradient banding
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+}
 
 // float length2(vec2 p) { return dot(p, p); }
 
@@ -242,6 +264,27 @@ void main() {
 
   vec2 uv = gl_FragCoord.xy / res2; // 0 to 1
 
+  // Calculate smooth linear gradient background
+  float angleRad = radians(gradientAngle);
+  vec2 gradientDir = vec2(cos(angleRad), sin(angleRad));
+  float gradientPos = dot(uv - 0.5, gradientDir) + 0.5;
+
+  // Three-stop gradient with smooth interpolation
+  vec3 gradientBg;
+  if (gradientPos < gradientStop2) {
+    float t = (gradientPos - gradientStop1) / (gradientStop2 - gradientStop1);
+    t = smoothstep(0.0, 1.0, clamp(t, 0.0, 1.0));
+    gradientBg = mix(gradientColor1, gradientColor2, t);
+  } else {
+    float t = (gradientPos - gradientStop2) / (gradientStop3 - gradientStop2);
+    t = smoothstep(0.0, 1.0, clamp(t, 0.0, 1.0));
+    gradientBg = mix(gradientColor2, gradientColor3, t);
+  }
+
+  // Apply dithering to eliminate color banding
+  float dither = (hash(gl_FragCoord.xy) - 0.5) / 255.0;
+  gradientBg += vec3(dither);
+
   // float nn1 = snoise(uv * 0.25 + iTime * 0.005 + mixedColor.b * 0.01) * 0.1;
   // float nn2 = snoise(uv * 0.25 + iTime * 0.005 + mixedColor.b * 0.01 + 1000.) * 0.1;
   // uv += vec2(nn1, nn2);
@@ -258,7 +301,7 @@ void main() {
   vec2 uvBig = (uv - 0.5) * 0.996 + 0.5;
 
   vec4 oldImage = texture2D(iBuffer, uv);
-  vec3 mixedColor = oldImage.rgb - backgroundColor;
+  vec3 mixedColor = oldImage.rgb - gradientBg;
 
   // float spinDist = 0.002 + 0.002 * sin(iTime * 0.4);
   float cropDist = 0.01;
@@ -279,7 +322,7 @@ void main() {
 
   mixedColor = texture2D(iBuffer, offset).rgb * 0.4
     + texture2D(iBuffer, offset2).rgb * 0.6
-    - backgroundColor;
+    - gradientBg;
 
 
   // mixedColor *= .875;
@@ -317,7 +360,7 @@ void main() {
   float factor = smoothstep(1., .9, edge) * pow(edge, 2.);
   vec3 color = rainbow.rgb * smoothstep(1., .9, edge) * pow(edge, 20.);
   vec4 ring = vec4(
-    backgroundColor + clamp( mixedColor + color, 0., 1.)
+    gradientBg + clamp( mixedColor + color, 0., 1.)
     , 1.0);
 
   // float t = fworley(uv * u_resolution.xy / 1500.0);
